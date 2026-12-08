@@ -1,0 +1,54 @@
+Build a small web project in C# (.NET 8, ASP.NET Core Minimal API) with one HTML page.
+It should take a timesheet CSV from my company portal and give back an Excel (.xlsx) timesheet
+that looks exactly like my template. Use CsvHelper to read the CSV and ClosedXML to write the Excel.
+
+FLOW
+1. The page has an "Upload CSV" button and a "Generate Excel" button.
+2. After upload, read the CSV and show a small table of the WEEKDAYS that have no hours
+   (REG_HRS empty). For each one, show a text box where I can type a reason
+   (e.g. "Sick Leave(chickenpox)", "diwali Padawa"). Default text: "Leave".
+3. When I click "Generate Excel", download Timesheet_<Mon>_<Year>.xlsx (e.g. Timesheet_Nov_2026.xlsx).
+
+CSV INPUT (columns)
+NAME, EMP_NO, PROJECT_NO, PROJECT_NAME, DATE, DATA, TIMESTAMP, START_DATE, END_DATE,
+REG_HRS, OT_HRS, DT_HRS, TOT_HRS, ASSIG_COMMENTS
+- DATE format is "02 Nov 2026".
+- ASSIG_COMMENTS is multi-line text inside quotes, so use a proper CSV parser (CsvHelper).
+- The last row has no DATE (it is a total row), so skip it.
+- Take only these from the CSV: NAME (resource name), DATE, REG_HRS.
+- Month and year come from the DATE values.
+
+EXCEL OUTPUT (match this layout exactly)
+Row 1: A="Resource Name:"  B=<NAME from CSV>
+Row 2: A="Project Name:"   B="Riscovery"                 (hardcoded)
+Row 3: A="Project Category:" B="MUTUAL_FUNDS"            (hardcoded)
+Row 4: empty
+Row 5 (header): Sr. No | Date | Day | Intake ID / CR No. | Work on CR/ Intake ID description details |
+  Application Name | Future Benefit | In Time | Out Time | Hours (HH:MM) | Task
+Row 6 onwards: one row per calendar day of the month (1st to last day, including weekends).
+
+ROW RULES
+- Sr. No = 1, 2, 3 ... ; Date like "1-Nov-26" ; Day = full day name (Sunday, Monday ...).
+- Intake ID / CR No. = "NA" on every row.
+- Working day (REG_HRS > 0):
+    Work description = "Development"   (hardcoded)
+    Application Name = "Riscovery"      (hardcoded)
+    Future Benefit   = "Efficiency improvement" (hardcoded)
+    In Time = 09:00, Out Time = 18:00   (hardcoded, "HH:mm" time format)
+    Hours = REG_HRS shown as "9:00" (HH:MM)
+- Saturday or Sunday: put "WEEKEND" in the description column and fill the whole row
+  with YELLOW (FFFF00). Leave the other cells empty.
+- Weekday with no hours: put the leave reason I typed in the description column and fill the
+  whole row with RED (FF0000). Leave the other cells empty.
+- Keep the same column widths, bold header, and borders as the screenshot.
+- Optionally add a total-hours row at the bottom.
+
+PROJECT STRUCTURE
+- Program.cs (endpoints: POST /upload -> returns weekday gaps, POST /generate -> returns xlsx)
+- Services/CsvReaderService.cs, Services/ExcelBuilderService.cs
+- wwwroot/index.html (plain HTML + JS, no framework)
+- All hardcoded values in one appsettings.json section "TimesheetDefaults"
+  (ProjectName, Category, WorkDescription, ApplicationName, FutureBenefit, InTime, OutTime, IntakeId)
+
+Give me full code for every file, the NuGet install commands, and the steps to run it
+(dotnet run). Explain it step by step because I am still learning.

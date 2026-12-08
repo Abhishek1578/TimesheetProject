@@ -1,0 +1,337 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Timesheet Excel Generator</title>
+  <style>
+    :root {
+      font-family: "Segoe UI", Tahoma, Geneva, Verdana, sans-serif;
+      color: #1f2937;
+      background-color: #f3f4f6;
+    }
+
+    body {
+      margin: 0;
+      padding: 32px 16px;
+    }
+
+    .container {
+      max-width: 760px;
+      margin: 0 auto;
+      background: #ffffff;
+      border-radius: 10px;
+      padding: 28px;
+      box-shadow: 0 4px 16px rgba(0, 0, 0, 0.08);
+    }
+
+    h1 {
+      margin-top: 0;
+      font-size: 1.5rem;
+      color: #111827;
+    }
+
+    p.subtitle {
+      margin-top: 4px;
+      color: #4b5563;
+      font-size: 0.95rem;
+    }
+
+    .controls {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+      align-items: center;
+      margin: 20px 0;
+      padding: 16px;
+      background: #f9fafb;
+      border: 1px solid #e5e7eb;
+      border-radius: 8px;
+    }
+
+    input[type="file"] {
+      flex: 1 1 240px;
+      font-size: 0.95rem;
+    }
+
+    button {
+      padding: 10px 18px;
+      font-size: 0.95rem;
+      font-weight: 600;
+      border: none;
+      border-radius: 6px;
+      cursor: pointer;
+      transition: background-color 0.15s ease;
+    }
+
+    button:disabled {
+      opacity: 0.5;
+      cursor: not-allowed;
+    }
+
+    #uploadBtn {
+      background-color: #2563eb;
+      color: #ffffff;
+    }
+
+    #uploadBtn:hover:not(:disabled) {
+      background-color: #1d4ed8;
+    }
+
+    #generateBtn {
+      background-color: #059669;
+      color: #ffffff;
+    }
+
+    #generateBtn:hover:not(:disabled) {
+      background-color: #047857;
+    }
+
+    .status {
+      margin: 12px 0;
+      padding: 12px 14px;
+      border-radius: 6px;
+      font-size: 0.92rem;
+      display: none;
+    }
+
+    .status.info {
+      display: block;
+      background-color: #eff6ff;
+      border: 1px solid #bfdbfe;
+      color: #1e40af;
+    }
+
+    .status.error {
+      display: block;
+      background-color: #fef2f2;
+      border: 1px solid #fecaca;
+      color: #991b1b;
+    }
+
+    .summary {
+      margin: 16px 0;
+      font-size: 0.95rem;
+      color: #374151;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin-top: 12px;
+    }
+
+    th, td {
+      border: 1px solid #d1d5db;
+      padding: 10px 12px;
+      text-align: left;
+      font-size: 0.92rem;
+    }
+
+    th {
+      background-color: #f3f4f6;
+      font-weight: 600;
+    }
+
+    td input[type="text"] {
+      width: 100%;
+      box-sizing: border-box;
+      padding: 7px 10px;
+      border: 1px solid #d1d5db;
+      border-radius: 4px;
+      font-size: 0.92rem;
+    }
+
+    .hidden {
+      display: none;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>Timesheet Excel Generator</h1>
+    <p class="subtitle">Upload your portal CSV, enter reasons for any weekday leave gaps, and download your formatted Excel timesheet.</p>
+
+    <div class="controls">
+      <input type="file" id="csvFile" accept=".csv" />
+      <button type="button" id="uploadBtn">Upload CSV</button>
+      <button type="button" id="generateBtn" disabled>Generate Excel</button>
+    </div>
+
+    <div id="statusBox" class="status"></div>
+
+    <div id="gapsSection" class="hidden">
+      <div id="summaryText" class="summary"></div>
+      <table id="gapsTable" class="hidden">
+        <thead>
+          <tr>
+            <th>Date</th>
+            <th>Day</th>
+            <th>Leave Reason</th>
+          </tr>
+        </thead>
+        <tbody id="gapsBody"></tbody>
+      </table>
+    </div>
+  </div>
+
+  <script>
+    const csvFileInput = document.getElementById("csvFile");
+    const uploadBtn = document.getElementById("uploadBtn");
+    const generateBtn = document.getElementById("generateBtn");
+    const statusBox = document.getElementById("statusBox");
+    const gapsSection = document.getElementById("gapsSection");
+    const summaryText = document.getElementById("summaryText");
+    const gapsTable = document.getElementById("gapsTable");
+    const gapsBody = document.getElementById("gapsBody");
+
+    let uploadedFile = null;
+    let outputFileName = "Timesheet.xlsx";
+
+    function showStatus(message, isError = false) {
+      statusBox.textContent = message;
+      statusBox.className = isError ? "status error" : "status info";
+    }
+
+    function clearStatus() {
+      statusBox.textContent = "";
+      statusBox.className = "status";
+    }
+
+    csvFileInput.addEventListener("change", () => {
+      uploadedFile = null;
+      generateBtn.disabled = true;
+      gapsSection.classList.add("hidden");
+      gapsBody.innerHTML = "";
+      clearStatus();
+    });
+
+    uploadBtn.addEventListener("click", async () => {
+      const file = csvFileInput.files[0];
+      if (!file) {
+        showStatus("Please select a CSV file before clicking Upload CSV.", true);
+        return;
+      }
+
+      clearStatus();
+      uploadBtn.disabled = true;
+      generateBtn.disabled = true;
+
+      try {
+        const formData = new FormData();
+        formData.append("file", file);
+
+        const response = await fetch("/upload", {
+          method: "POST",
+          body: formData
+        });
+
+        const payload = await response.json();
+        if (!response.ok) {
+          showStatus(payload.error || "Failed to parse CSV file.", true);
+          return;
+        }
+
+        uploadedFile = file;
+        outputFileName = payload.fileName;
+        renderGaps(payload);
+        generateBtn.disabled = false;
+        showStatus(`CSV parsed successfully. Ready to download ${outputFileName}.`);
+      } catch (err) {
+        showStatus(`Upload failed: ${err.message}`, true);
+      } finally {
+        uploadBtn.disabled = false;
+      }
+    });
+
+    function renderGaps(data) {
+      gapsBody.innerHTML = "";
+      gapsSection.classList.remove("hidden");
+
+      const gapCount = data.gaps.length;
+      summaryText.textContent =
+        `Resource: ${data.resourceName} | Period: ${data.month} ${data.year} | ` +
+        `Weekdays without hours: ${gapCount}`;
+
+      if (gapCount === 0) {
+        gapsTable.classList.add("hidden");
+        return;
+      }
+
+      for (const gap of data.gaps) {
+        const row = document.createElement("tr");
+
+        const dateCell = document.createElement("td");
+        dateCell.textContent = gap.displayDate;
+
+        const dayCell = document.createElement("td");
+        dayCell.textContent = gap.day;
+
+        const reasonCell = document.createElement("td");
+        const input = document.createElement("input");
+        input.type = "text";
+        input.value = gap.defaultReason || "Leave";
+        input.dataset.date = gap.date;
+        input.placeholder = "Enter leave reason";
+        reasonCell.appendChild(input);
+
+        row.appendChild(dateCell);
+        row.appendChild(dayCell);
+        row.appendChild(reasonCell);
+        gapsBody.appendChild(row);
+      }
+
+      gapsTable.classList.remove("hidden");
+    }
+
+    generateBtn.addEventListener("click", async () => {
+      if (!uploadedFile) {
+        showStatus("Please upload a CSV file first.", true);
+        return;
+      }
+
+      const reasons = {};
+      const reasonInputs = gapsBody.querySelectorAll("input[data-date]");
+      for (const input of reasonInputs) {
+        reasons[input.dataset.date] = input.value.trim() || "Leave";
+      }
+
+      generateBtn.disabled = true;
+      showStatus("Generating Excel timesheet...");
+
+      try {
+        const formData = new FormData();
+        formData.append("file", uploadedFile);
+        formData.append("reasonsJson", JSON.stringify(reasons));
+
+        const response = await fetch("/generate", {
+          method: "POST",
+          body: formData
+        });
+
+        if (!response.ok) {
+          const errPayload = await response.json().catch(() => ({}));
+          showStatus(errPayload.error || "Failed to generate Excel file.", true);
+          return;
+        }
+
+        const blob = await response.blob();
+        const url = window.URL.createObjectURL(blob);
+        const link = document.createElement("a");
+        link.href = url;
+        link.download = outputFileName;
+        document.body.appendChild(link);
+        link.click();
+        link.remove();
+        window.URL.revokeObjectURL(url);
+
+        showStatus(`Downloaded ${outputFileName}.`);
+      } catch (err) {
+        showStatus(`Generation failed: ${err.message}`, true);
+      } finally {
+        generateBtn.disabled = false;
+      }
+    });
+  </script>
+</body>
+</html>
